@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Register a physically dedicated, single-segment USB harness on a managed Linux machine."""
+import argparse
+import os
+from pathlib import Path
+import re
+import tempfile
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument("action", choices=["register", "activate", "forget"])
+p.add_argument("role", choices=["client", "server"])
+p.add_argument("interface", help="Kernel interface name of the dedicated physical USB path")
+a = p.parse_args()
+if os.geteuid() != 0 or not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,15}", a.interface):
+    p.error("run as root and supply a kernel interface name")
+net = Path("/sys/class/net") / a.interface
+config = Path("/etc/simba-connect/dedicated-links") / f"{a.role}-{a.interface}"
+runtime = Path("/run/simba-link")
+
+def atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temp.write(content.encode())
+        os.fchmod(temp.fileno(), 0o644)
+    os.replace(temp.name, path)
+
+def identity():
+    if (net / "master").exists() or (net / "bridge").exists():
+        p.error("an enslaved or bridged interface cannot be authorized")
+    # A bound composite gadget must actually link the Ethernet function.
+    for gadget in Path("/sys/kernel/config/usb_gadget").glob("*"):
+        udc = (gadget / "UDC").read_text().strip()
+        if not udc:
+            continue
+        for fn in (gadget / "configs").glob("*/*"):
+            if fn.is_symlink() and (fn / "ifname").is_file() and (fn / "ifname").read_text().strip() == a.interface:
+                return f"gadget {udc} {fn.resolve()}"
+    dev = (net / "device").resolve(strict=True)
+    for usb in (dev, *dev.parents):
+        if (usb / "idVendor").is_file() and (usb / "idProduct").is_file():
+            ids = [str(dev), (usb / "idVendor").read_text().strip(), (usb / "idProduct").read_text().strip()]
+            if (usb / "serial").is_file(): ids.append((usb / "serial").read_text().strip())
+            return "usb " + " ".join(ids)
+    p.error("the interface has no physical USB device or bound gadget function")
+
+if a.action == "forget":
+    config.unlink(missing_ok=True)
+    if (net / "ifindex").is_file():
+        idx = (net / "ifindex").read_text().strip()
+        (runtime / f"managed-{idx}").unlink(missing_ok=True)
+else:
+    physical = identity() + "\n"
+    if a.action == "register":
+        atomic(config, physical)
+    if not config.exists() or config.read_text() != physical:
+        p.error("this attachment differs from the registered dedicated physical path")
+    idx = (net / "ifindex").read_text().strip()
+    atomic(runtime / f"managed-{idx}", f"{a.role} {a.interface}\n")

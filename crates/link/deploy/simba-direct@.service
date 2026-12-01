@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify registered Simba dedicated USB path %I
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/simba/link/dedicated-link activate ROLE %I
+
+[Install]
+WantedBy=sys-subsystem-net-devices-%i.device

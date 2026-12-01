@@ -1,0 +1,28 @@
+#!/bin/bash
+# Use a kernel-identified Linux xHCI DbC stream as an IPv6 PPP link.
+set -euo pipefail
+die() { echo "simba-dbc-ppp: $*" >&2; exit 1; }
+[[ $EUID == 0 ]] || die "requires root"
+role=${1:-}
+if [[ $role == auto ]]; then case "${2:-}" in /dev/ttyDBC*) role=server;; /dev/ttyUSB*) role=client;; esac; fi
+tty=${2:-}
+case "$role" in
+  server)
+    [[ $tty =~ ^/dev/ttyDBC[0-9]+$ && -e "/sys/class/tty/${tty##*/}" ]] || die "expected a Linux DbC tty"
+    ids='::1,::2'
+    ;;
+  client)
+    [[ $tty =~ ^/dev/ttyUSB[0-9]+$ ]] || die "expected a Linux USB debug tty"
+    device=$(readlink -f "/sys/class/tty/${tty##*/}/device")
+    while [[ $device != / && -n $device && ! -f "$device/idVendor" ]]; do device=${device%/*}; done
+    [[ -n $device && -r "$device/idProduct" && $(cat "$device/idVendor") == 1d6b &&
+       $(cat "$device/idProduct") =~ ^001[01]$ ]] || die "USB device is not a Linux DbC target"
+    ids='::2,::1'
+    ;;
+  *) die "usage: dbc-ppp server /dev/ttyDBC0 | client /dev/ttyUSB0";;
+esac
+[[ -c "$tty" ]] || die "TTY unavailable"
+hooks=$(dirname "$(readlink -f "$0")")
+exec pppd "$tty" 115200 nodetach local lock noauth noip +ipv6 ipv6 "$ids" \
+  nodefaultroute nocrtscts ipparam "$role" \
+  ipv6-up-script "$hooks/dbc-up" ipv6-down-script "$hooks/dbc-down"

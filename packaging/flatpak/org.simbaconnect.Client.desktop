@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Simba Connect
+Comment=Connect to a robot desktop over USB or LAN
+Comment[zh_CN]=通过 USB 或局域网打开机器人桌面
+Exec=simba-client gui
+Icon=org.simbaconnect.Client
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupNotify=true

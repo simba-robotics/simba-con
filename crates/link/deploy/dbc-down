@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+[ -r "/sys/class/net/$1/ifindex" ] || exit 0
+idx=$(cat "/sys/class/net/$1/ifindex")
+rm -f "/run/simba-link/dbc-$idx"

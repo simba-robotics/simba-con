@@ -1,0 +1,9 @@
+# Install inside the persistent nftables ruleset before enabling GDM remote login.
+# The broker and desktop service use the same network namespace.
+table inet simba_rdp_loopback {
+    chain input {
+        type filter hook input priority -100; policy accept;
+        iifname != "lo" tcp dport 3389 drop
+        iifname != "lo" udp dport 3389 drop
+    }
+}

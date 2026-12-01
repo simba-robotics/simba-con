@@ -1,0 +1,5 @@
+/target/
+/dist/
+/.flatpak-builder/
+__pycache__/
+*.pyc

@@ -1,0 +1,73 @@
+name: Verify package builds
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  deb:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libudev-dev freerdp3-dev
+      - run: scripts/build-presenter.sh target/release
+      - run: scripts/package-deb.py
+      - run: sudo apt-get install -y ./dist/deb/*.deb && simba doctor && simba-client doctor
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+      - name: Install Freedesktop SDK and runtime
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08
+      - run: scripts/package-flatpak.sh
+      - name: Install the bundle and check sandbox startup
+        run: |
+          flatpak install --user --noninteractive dist/flatpak/*.flatpak
+          flatpak run org.simbaconnect.Client doctor
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install freerdp pkg-config
+      - run: cargo build --locked --release -p simba-client && scripts/build-presenter.sh target/release
+      - name: Build client and cask
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "simba-client").version')
+          scripts/package-native.py macos --arch arm64 --exe target/release/simba-client --presenter target/release/libsimba_rdp_view.dylib --version "$version" --homepage "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --url-prefix "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$version" --out dist/mac
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked --release -p simba-client
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-freerdp mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-python
+      - shell: msys2 {0}
+        run: |
+          scripts/build-presenter.sh target/release
+          python packaging/windows/collect-runtime.py /ucrt64 dist/viewer
+      - name: Generate Windows package
+        shell: pwsh
+        run: |
+          $v = ((cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object name -eq 'simba-client').version
+          python scripts/package-native.py windows --arch x64 --exe target/release/simba-client.exe --presenter target/release/simba_rdp_view.dll --viewer-dir dist/viewer --version $v --homepage "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" --url-prefix "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v$v" --out dist/win

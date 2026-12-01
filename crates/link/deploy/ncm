@@ -1,0 +1,74 @@
+#!/bin/bash
+# Create a single-function Linux NCM gadget on an unused, device-role UDC.
+set -euo pipefail
+die() { echo "simba-ncm: $*" >&2; exit 1; }
+[[ $EUID == 0 ]] || die "run the installed helper as root"
+g=/sys/kernel/config/usb_gadget/simba
+exec 9>/run/lock/simba-ncm.lock
+flock 9
+# Remove only the fixed objects created by this helper. Refuse unknown gadgets.
+remove_gadget() {
+  rm -f /run/simba-link/ncm
+  [[ -d "$g" ]] || return 0
+  if [[ -e "$g/strings/0x409/product" && $(cat "$g/strings/0x409/product") != 'Simba Direct NCM' ]]; then
+    die "simba gadget belongs to another configuration"
+  fi
+  [[ ! -s "$g/UDC" || -z $(cat "$g/UDC") ]] || printf '\n' > "$g/UDC"
+  rm -f "$g/configs/c.1/ncm.simba"
+  for dir in configs/c.1 functions/ncm.simba strings/0x409; do
+    [[ ! -d "$g/$dir" ]] || rmdir "$g/$dir"
+  done
+  rmdir "$g"
+}
+case ${1:-} in
+  down) remove_gadget; exit 0;;
+  up) ;;
+  *) die "usage: ncm up [UDC] | down";;
+esac
+modprobe libcomposite
+[[ -d /sys/kernel/config/usb_gadget ]] || die "configfs is not mounted at /sys/kernel/config"
+if [[ -n ${2:-} ]]; then
+  [[ "$2" != */* && -d "/sys/class/udc/$2" ]] || die "UDC not present: $2"
+  udc=$2
+else
+  shopt -s nullglob
+  controllers=(/sys/class/udc/*)
+  (( ${#controllers[@]} == 1 )) || die "specify one UDC (found ${#controllers[@]})"
+  udc=${controllers[0]##*/}
+fi
+if [[ -d "$g" ]]; then
+  [[ $(cat "$g/strings/0x409/product" 2>/dev/null || true) == 'Simba Direct NCM' ]] || die "unrecognized existing gadget"
+  if [[ $(cat "$g/UDC") != "$udc" ]]; then die "existing Simba configuration differs; stop it first"; fi
+else
+  # Never unbind a board vendor's composite device. An in-use UDC rejects bind.
+  [[ -z $(cat "/sys/class/udc/$udc/function") ]] || die "UDC is already claimed by another gadget"
+  mkdir "$g"
+  trap 'remove_gadget' ERR
+  mkdir -p "$g/strings/0x409"
+  printf '%s' 'Simba Direct NCM' > "$g/strings/0x409/product"
+  printf '%s' 'Simba' > "$g/strings/0x409/manufacturer"
+  identity=$(cat /etc/machine-id)
+  digest=$(printf 'simba-usb-serial\0%s' "$identity" | sha256sum)
+  serial=${digest:0:32}
+  printf '%s' "$serial" > "$g/strings/0x409/serialnumber"
+  # Linux's assigned single-function CDC Ethernet identifiers, as in g_ncm.
+  printf '0x0525' > "$g/idVendor"
+  printf '0xa4a1' > "$g/idProduct"
+  printf '0x02' > "$g/bDeviceClass"
+  mkdir "$g/functions/ncm.simba" "$g/configs/c.1"
+  # Stable, locally administered Ethernet identities for both ends.
+  digest=$(printf '%s' "$serial" | sha256sum)
+  tailmac="${digest:0:2}:${digest:2:2}:${digest:4:2}:${digest:6:2}:${digest:8:2}"
+  printf '02:%s' "$tailmac" > "$g/functions/ncm.simba/dev_addr"
+  printf '06:%s' "$tailmac" > "$g/functions/ncm.simba/host_addr"
+  ln -s "$g/functions/ncm.simba" "$g/configs/c.1/"
+  printf '%s' "$udc" > "$g/UDC"
+fi
+iface=$(cat "$g/functions/ncm.simba/ifname")
+ip link set dev "$iface" up
+ip -6 addr replace fe80::1/64 dev "$iface"
+install -d -m 0755 /run/simba-link
+stamp=$(mktemp /run/simba-link/.ncm.XXXXXX)
+printf '%s %s %s\n' "$(cat "/sys/class/net/$iface/ifindex")" "$iface" "$udc" > "$stamp"
+chmod 0644 "$stamp"
+mv -f "$stamp" /run/simba-link/ncm

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+# Preserve an administrator's enable/disable choice across upgrades.
+if deb-systemd-helper debian-installed simba-server.service; then
+    if deb-systemd-helper --quiet was-enabled simba-server.service; then
+        deb-systemd-helper enable simba-server.service >/dev/null
+    fi
+else
+    deb-systemd-helper enable simba-server.service >/dev/null
+fi
+if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    deb-systemd-invoke restart simba-server.service >/dev/null
+fi

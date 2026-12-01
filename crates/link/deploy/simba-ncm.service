@@ -1,0 +1,14 @@
+[Unit]
+Description=Simba dedicated USB CDC-NCM link
+After=sys-kernel-config.mount systemd-modules-load.service
+RequiresMountsFor=/sys/kernel/config
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/default/simba-ncm
+ExecStart=/usr/lib/simba/link/ncm up $SIMBA_UDC
+ExecStop=/usr/lib/simba/link/ncm down
+
+[Install]
+WantedBy=multi-user.target

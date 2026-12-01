@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Simba physical display controls
+Exec=/usr/bin/simba-seat host
+Terminal=false
+NoDisplay=true

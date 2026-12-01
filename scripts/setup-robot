@@ -1,0 +1,97 @@
+#!/bin/bash
+# Provision a dedicated fresh Ubuntu robot after installing simba-server.
+set -euo pipefail
+die() { echo "simba-setup: $*" >&2; exit 1; }
+usage() { echo 'Usage: simba-setup [--apply] [--usb auto|UDC]'; }
+apply=false
+usb=
+while (($#)); do
+  case "$1" in
+    --apply) apply=true; shift;;
+    --usb) [[ $# -ge 2 && "$2" =~ ^[a-zA-Z0-9_.:-]+$ ]] || die "specify auto or a device-mode UDC"; usb=$2; shift 2;;
+    -h|--help) usage; exit;;
+    *) usage >&2; exit 2;;
+  esac
+done
+packages=(
+  xrdp xorgxrdp xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-terminal thunar dbus-x11 ssl-cert
+  fuse3 pipewire pipewire-pulse wireplumber pipewire-module-xrdp
+  gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
+)
+echo "Install Ubuntu packages: ${packages[*]}"
+echo 'Configure PAM/Xorg/Xfce on 127.0.0.1:3389, grant xrdp access to its TLS key, then start xrdp and simba-server.'
+[[ -z $usb ]] || echo "Enable the dedicated USB NCM systemd service (UDC: $usb)."
+$apply || { echo 'Preview only. Use --apply on the dedicated robot.'; exit 0; }
+[[ $EUID == 0 ]] || die 'use sudo for --apply'
+. /etc/os-release
+[[ ${ID:-} == ubuntu ]] || die 'automatic setup targets Ubuntu; use simba-session for other distributions'
+[[ -d /run/systemd/system ]] || die 'a running systemd system is required'
+command -v simba-session >/dev/null && command -v simba-server >/dev/null || die 'install simba-server first'
+umask 022
+exec 9>/run/lock/simba-setup.lock
+flock 9
+marker=/etc/simba-connect/xrdp-provisioned
+if systemctl is-active --quiet gnome-remote-desktop.service; then
+  die 'GNOME Remote Login is active; configure that backend using simba-session'
+fi
+if [[ ! -f $marker ]]; then
+  if [[ -e /etc/xrdp/xrdp.ini || -n $(ss -H -lnt 'sport = :3389') ]]; then
+    die 'existing RDP deployment detected. Choose the backend explicitly using simba-session'
+  fi
+  for service in xrdp xrdp-sesman; do
+    mask=$(systemctl is-enabled "$service.service" 2>/dev/null || true)
+    [[ $mask != masked* ]] || die "existing administrator mask on $service"
+  done
+fi
+if [[ -n $usb ]]; then
+  shopt -s nullglob
+  if [[ $usb == auto ]]; then
+    available=(/sys/class/udc/*)
+    (( ${#available[@]} == 1 )) || die 'auto requires one UDC; run simba doctor'
+    usb=${available[0]##*/}
+  fi
+  [[ -d /sys/class/udc/$usb ]] || die "missing UDC $usb"
+  owner=$(cat "/sys/class/udc/$usb/function")
+  if [[ -n $owner && $(cat /sys/kernel/config/usb_gadget/simba/UDC 2>/dev/null || true) != "$usb" ]]; then
+    die 'the board vendor owns that UDC; use its network interface or select another dedicated port'
+  fi
+fi
+if [[ $(cat "$marker" 2>/dev/null || true) != ready ]]; then
+  install -d -m 0755 /etc/simba-connect
+  printf 'pending\n' > "$marker"
+  # Package post-install hooks must not expose a stock LAN listener before
+  # the loopback policy has been written. A failed first run is retryable.
+  systemctl mask --runtime xrdp.service xrdp-sesman.service
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y "${packages[@]}"
+  simba-session setup-xrdp --desktop xfce --apply
+  usermod -aG ssl-cert xrdp
+  runuser -u xrdp -- test -r /etc/xrdp/key.pem || die 'xrdp cannot read its configured TLS key'
+  systemctl unmask --runtime xrdp.service xrdp-sesman.service
+  systemctl daemon-reload
+  systemctl enable --now xrdp-sesman.service xrdp.service simba-server.service
+  printf 'ready\n' > "$marker"
+else
+  missing=()
+  for package in "${packages[@]}"; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true) != installed ]]; then
+      missing+=("$package")
+    fi
+  done
+  if (( ${#missing[@]} )); then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y "${missing[@]}"
+  fi
+  systemctl enable --now xrdp-sesman.service xrdp.service simba-server.service
+fi
+if [[ -n $usb ]]; then
+  conf=/etc/default/simba-ncm
+  if [[ -e $conf ]] && ! grep -Fxq "SIMBA_UDC=$usb" "$conf"; then
+    die "existing $conf selects another configuration; update it explicitly"
+  fi
+  if [[ ! -e $conf ]]; then
+    printf 'SIMBA_UDC=%s\n' "$usb" > "$conf"
+  fi
+  systemctl enable --now simba-ncm.service
+fi
+simba-session doctor

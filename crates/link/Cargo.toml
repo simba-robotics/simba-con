@@ -1,0 +1,17 @@
+[package]
+name = "simba-link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "simba"
+path = "src/main.rs"
+
+[dependencies]
+if-addrs = { version = "0.15", features = ["link-local"] }
+mdns-sd = { version = "0.22", default-features = false }
+clap.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1.8"

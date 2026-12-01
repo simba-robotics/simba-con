@@ -1,0 +1,11 @@
+[Unit]
+Description=Simba IPv6 over USB debug TTY %I
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Environment=SIMBA_DBC_ROLE=auto
+EnvironmentFile=-/etc/default/simba-dbc-%i
+ExecStart=/usr/lib/simba/link/dbc-ppp ${SIMBA_DBC_ROLE} /dev/%I
+Restart=on-failure
+RestartSec=2

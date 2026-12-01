@@ -1,0 +1,3 @@
+# Opt in by installing this file in /etc/udev/rules.d. Only Linux DbC devices.
+ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyUSB*", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="001[01]", TAG+="systemd", ENV{SYSTEMD_WANTS}+="simba-dbc@%k.service"
+ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyDBC*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="simba-dbc@%k.service"

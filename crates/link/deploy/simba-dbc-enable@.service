@@ -1,0 +1,12 @@
+[Unit]
+Description=Enable xHCI debug capability on PCI device %I
+After=systemd-modules-load.service
+ConditionPathExists=/sys/bus/pci/devices/%I/dbc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'state=$(cat "$$1"); case "$$state" in disabled) echo enable > "$$1";; enabled|configured|connected) :;; *) exit 1;; esac' sh /sys/bus/pci/devices/%I/dbc
+
+[Install]
+WantedBy=multi-user.target

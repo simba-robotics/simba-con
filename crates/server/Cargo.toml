@@ -1,0 +1,12 @@
+[package]
+name = "simba-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+tokio.workspace = true
+simba-transport = { path = "../transport" }
+simba-link = { path = "../link" }

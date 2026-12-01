@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.simbaconnect.Client</id>
+  <name>Simba Connect</name>
+  <summary>Connect to Linux robot desktops over USB or LAN</summary>
+  <summary xml:lang="zh-CN">通过 USB 或局域网连接 Linux 机器人桌面</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only</project_license>
+  <url type="homepage">https://github.com/HelixCopex/simba-con</url>
+  <description><p>Discover robots on your local network, verify their identity, and sign in to a remote graphical desktop.</p></description>
+  <launchable type="desktop-id">org.simbaconnect.Client.desktop</launchable>
+  <provides><binary>simba-client</binary></provides>
+</component>

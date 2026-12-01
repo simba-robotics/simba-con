@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Simba Connect
+Comment=Connect to a robot desktop
+Exec=simba-client gui
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupNotify=true

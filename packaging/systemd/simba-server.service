@@ -1,0 +1,21 @@
+[Unit]
+Description=Simba robot desktop gateway
+After=network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=simba-connect
+StateDirectoryMode=0700
+UMask=0077
+Environment=SIMBA_STATE_DIR=/var/lib/simba-connect
+EnvironmentFile=-/etc/default/simba-server
+ExecStart=/usr/bin/simba-server serve $SIMBA_OPTIONS
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

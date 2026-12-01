@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+# Invoked by the dedicated PPP session after IPv6CP succeeds.
+case "$6" in server|client) ;; *) exit 1;; esac
+idx=$(cat "/sys/class/net/$1/ifindex")
+install -d -m 0755 /run/simba-link
+printf '%s\n' "$6" > "/run/simba-link/dbc-$idx"
