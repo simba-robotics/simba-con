@@ -50,6 +50,48 @@ sudo simba-server --state-dir /var/lib/simba-connect fingerprint
 
 服务端由 systemd 以动态用户运行，设备身份和已授权的电脑记录保存在 `/var/lib/simba-connect`。
 
+## 开机服务
+
+安装服务端 Debian 包后，systemd 可在机器人桌面登录前启动 `simba-server.service`。已有的管理员禁用或屏蔽设置会保留。用 `systemctl is-enabled simba-server` 查看开机设置，`systemctl is-active simba-server` 查看当前是否运行。
+
+已有远程桌面后端的 systemd Linux 机器也可从仓库根目录安装网关和设置工具。下面的脚本默认使用为本机编译的 `target/release/simba-server`。首次安装会启用并启动网关，更新正在使用的网关时可能短暂断开客户端。图形工具需要 Python 3.9 或更新版本、Tk 和桌面 polkit 认证代理。密钥环功能另需 PyGObject。
+
+```sh
+cargo build --locked --release -p simba-server
+sudo scripts/install-server-systemd.sh
+```
+
+在机器人桌面以自己的普通账号打开应用菜单中的「Simba 机器人设置」，或在终端运行 `simba-server-settings`。需要系统权限的操作会弹出管理员认证框。
+
+- **已有的服务**。在「开机服务」填入 ROS 或驱动的 `.service` 正式名称，点「启用并启动」或「取消开机启动」。网关默认填入 `simba-server.service`。开机状态和当前运行状态分别显示。
+- **自己的脚本**。点「添加启动脚本…」，填写任务名、运行账号和可执行脚本的绝对路径，再点「添加并启用」。把所需的 ROS 环境、工作目录和启动参数写进脚本，并给所选账号读、执行权限。登记后生成 `simba-task-任务名.service`，随系统启动，以该普通账号运行。停用开机启动会保留服务文件。
+
+## 远程管理开机服务
+
+1. 在机器人的远程桌面打开「Simba 机器人设置」，点「授权客户端…」。输入允许管理的服务名称，多个名称用空格分隔。通过管理员认证后点「经桌面剪贴板发送」，保持窗口打开。
+2. 在两分钟内打开电脑上**内嵌查看器**工具栏的 **Startup units**，点 **Attach**。开启文本剪贴板共享后，授权码会通过当前 RDP 会话填入。关闭了共享，或在机器人本机操作时，可手动输入 **One-use unit ticket**。如已选共享目录、动态分辨率或外部查看器，先关闭相应选项再连接。
+3. 每行显示一个服务及其运行状态。用 **At boot** 开关设置下次开机是否启动。当前运行中的任务会继续执行。配置了 `Also=`、会连带更改其他服务的启动项，须在机器人端操作。点刷新图标可重新读取状态。
+
+这份授权只允许当前这一条已认证的桌面 QUIC 连接管理所选服务的开机开关。点 **End control**、断开查看器或在机器人端点「撤销授权」都能结束控制。每次授权最长 30 分钟，下次连接要重新取码。
+
+## 本地桌面和密钥环
+
+后台 ROS 任务和 Simba 网关可以在桌面登录前运行。需要机器人开机后直接显示本地桌面时，在「Simba 机器人设置」的「桌面登录」页填入专用普通账号，再点「启用自动登录」。设置在图形登录服务下次启动时生效。机器人的系统账号和远程桌面登录仍沿用原有认证。启用后，能接触机载屏幕和键盘的人即可使用该账号。
+
+| 显示管理器 | 配置范围 |
+| --- | --- |
+| GDM | Ubuntu 通常使用 `/etc/gdm3/custom.conf`。工具保留原配置以便撤销，已有管理员配置的自动或定时登录请在原处维护。[GNOME 配置说明](https://help.gnome.org/system-admin-guide/login-automatic.html) |
+| SDDM | 选择已装在系统默认 X11 或 Wayland 会话目录中的桌面。只在启动图形服务时自动登录，主动注销后回到登录界面。[SDDM 配置说明](https://github.com/sddm/sddm/blob/develop/data/man/sddm.conf.rst.in) |
+| LightDM | 自动登录仅用于本地 `seat0`。工具通过单独的配置文件设定账号。[LightDM 座席配置](https://github.com/ubuntu/lightdm/blob/main/data/lightdm.conf) |
+
+自动登录仍需通过发行版的本地 PAM 策略。例如 Arch 的 LightDM 要求专用账号属于 `autologin` 组。[Arch 的 LightDM 配置](https://wiki.archlinux.org/title/LightDM#Enabling_autologin)
+
+点「撤销自动登录」可恢复工具写入前的配置。如果管理员后来改过同一文件，工具会保留现场并提示核对。恢复记录保存在 `/var/lib/simba-server-settings/autologin/state.json`，其中 `before` 是写入前的文件内容。已经运行的图形桌面会保留到注销或重启。
+
+自动登录时没有输入账号密码，应用首次访问受保护的密钥环时可能提示解锁。请以需要使用密钥环的账号打开设置工具。如需让专用机器人无人值守地读取 GNOME 登录密钥环，在「密钥环」页点「设置免密…」。如果已有登录密钥环，在系统原生对话框输入旧密码，将新密码留空并确认。当前账号还没有登录密钥环时，确认后会创建一个免密登录密钥环。免密后，已有和新写入的秘密都会以明文保存在该账号的密钥环文件中。要恢复保护，点「设置密码…」并设回非空密码。
+
+使用 KDE 钱包时，工具会打开 KWallet 的原生改密窗口，无法读取钱包是否免密。密码型钱包可在该窗口中留空或设回非空密码，GPG 钱包的解锁由对应密钥的口令控制。
+
 ## Flatpak 客户端
 
 电脑上可以从源码构建 `.flatpak` 并安装到当前账户，机器人仍按[机器人端](#机器人端)安装服务端。下面以 x86_64 为例，构建需要 Cargo、Python 3、Flatpak 和 `flatpak-builder`。首次构建会下载 SDK、Rust 工具链和锁定版本的依赖。

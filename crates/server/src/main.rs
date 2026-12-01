@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod unit_grant;
 use anyhow::{ensure, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use simba_transport::{
@@ -25,6 +27,14 @@ struct Args {
 enum Action {
     /// Listen for direct and LAN connections.
     Serve(Serve),
+    /// Grant one desktop connection control of the named system services' boot flags.
+    #[cfg(target_os = "linux")]
+    GrantUnits {
+        #[arg(long, hide = true)]
+        watch_input: bool,
+        #[arg(required = true, num_args = 1..=24)]
+        units: Vec<String>,
+    },
     /// Print the SHA-256 fingerprint clients must check on their first LAN connection.
     Fingerprint,
     /// List physically enrolled or explicitly approved client identities.
@@ -129,6 +139,8 @@ async fn main() -> Result<()> {
         .action
         .unwrap_or_else(|| Action::Serve(Serve::default()));
     match action {
+        #[cfg(target_os = "linux")]
+        Action::GrantUnits { units, watch_input } => unit_grant::run(units, watch_input).await?,
         Action::Fingerprint => println!("{}", ServerIdentity::load(&state)?.fingerprint()),
         Action::AllowClient { fingerprint } => enroll(&state, &fingerprint)?,
         Action::ForgetClient { fingerprint } => {

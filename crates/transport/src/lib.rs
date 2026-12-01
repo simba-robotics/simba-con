@@ -1,12 +1,14 @@
 //! Simba protocol v1. Device trust permits a connection to the desktop login screen;
 //! the desktop backend remains responsible for authenticating the operating-system user.
 pub mod client;
+mod control;
 pub mod display;
 #[cfg(target_os = "linux")]
 pub mod grant;
 pub mod identity;
 pub mod media;
 pub mod server;
+pub mod units;
 
 use std::time::Duration;
 pub const DEFAULT_PORT: u16 = 47918;
@@ -16,6 +18,7 @@ const DESKTOP: u8 = 2;
 const MEDIA: u8 = 3;
 const DISPLAY: u8 = 4;
 const GDM_PRELOGIN: u8 = 5;
+const UNITS: u8 = 6;
 const OK: u8 = 0;
 const DENIED: u8 = 1;
 const UNAVAILABLE: u8 = 2;

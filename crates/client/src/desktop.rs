@@ -28,8 +28,8 @@ pub enum Action {
     ReleaseButtons,
     Unfocus,
     Disconnect,
-    VideoPanel,
-    DisplayPanel,
+    Panel(Panel),
+    Units(crate::units::Action),
     Display(crate::displays::Action),
     Ticket(String),
     StartVideo,
@@ -37,6 +37,13 @@ pub enum Action {
     Paste,
     ClipboardPoll,
     PasteText(Option<String>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Video,
+    Displays,
+    Units,
 }
 
 pub struct Screen {
@@ -47,8 +54,9 @@ pub struct Screen {
     buttons: u16,
     held: HashSet<(u16, bool)>,
     clipboard: bool,
-    panel: bool,
-    displays_open: bool,
+    panel: Option<Panel>,
+    pub unit_generation: u64,
+    units: crate::units::Panel,
     displays: crate::displays::Controls,
     ticket: zeroize::Zeroizing<String>,
     media: Option<Arc<simba_media::Receiver>>,
@@ -69,8 +77,9 @@ impl Screen {
             buttons: 0,
             held: HashSet::new(),
             clipboard,
-            panel: false,
-            displays_open: false,
+            panel: None,
+            unit_generation: 0,
+            units: Default::default(),
             displays: Default::default(),
             ticket: Default::default(),
             media: None,
@@ -83,10 +92,24 @@ impl Screen {
         }
     }
     pub fn sync_clipboard(&mut self) -> Option<(Option<String>, Arc<Session>, u64)> {
-        if !self.clipboard || self.panel || self.displays_open {
+        if !self.clipboard {
             return None;
         }
-        let remote = self.session.desktop.take_clipboard();
+        let remote = if self.panel.is_some() {
+            self.session
+                .desktop
+                .take_clipboard_if(|s| crate::units::shared_ticket(s).is_some())
+        } else {
+            self.session.desktop.take_clipboard()
+        };
+        if let Some(ticket) = remote.as_deref().and_then(crate::units::shared_ticket) {
+            self.clipboard_generation = self.clipboard_generation.wrapping_add(1);
+            self.units.receive_ticket(ticket);
+            return None;
+        }
+        if self.panel.is_some() {
+            return None;
+        }
         if let Some(text) = &remote {
             self.clipboard_generation = self.clipboard_generation.wrapping_add(1);
             self.last_clipboard = Some(text.clone());
@@ -101,8 +124,7 @@ impl Screen {
         value: Option<String>,
     ) {
         if !self.clipboard
-            || self.panel
-            || self.displays_open
+            || self.panel.is_some()
             || generation != self.clipboard_generation
             || !Arc::ptr_eq(&self.session, &session)
         {
@@ -119,6 +141,12 @@ impl Screen {
     pub fn session(&self) -> &Arc<Session> {
         &self.session
     }
+    pub fn units(&mut self, action: crate::units::Action) -> iced::Task<crate::units::Action> {
+        if self.panel == Some(Panel::Units) {
+            return self.units.update(action, self.session.connection.clone());
+        }
+        iced::Task::none()
+    }
     pub fn displays(
         &mut self,
         action: crate::displays::Action,
@@ -132,7 +160,7 @@ impl Screen {
             return None;
         }
         self.media_pending = true;
-        self.panel = false;
+        self.panel = None;
         self.media_status = "Starting video…".into();
         Some((self.session.clone(), std::mem::take(&mut self.ticket)))
     }
@@ -222,23 +250,22 @@ impl Screen {
                     }
                 }
             }
-            Action::DisplayPanel => {
+            Action::Panel(next) => {
                 self.update(Action::Unfocus);
-                self.panel = false;
+                self.clipboard_generation = self.clipboard_generation.wrapping_add(1);
                 self.ticket = Default::default();
-                self.displays_open = !self.displays_open;
                 self.displays.clear_ticket();
+                if self.panel == Some(Panel::Units) {
+                    self.units = Default::default();
+                    self.unit_generation = self.unit_generation.wrapping_add(1);
+                }
+                self.panel = (self.panel != Some(next)).then_some(next);
             }
-            Action::VideoPanel => {
-                self.displays_open = false;
-                self.displays.clear_ticket();
-                self.update(Action::Unfocus);
-                self.panel = !self.panel;
-                self.ticket = Default::default();
+            Action::Ticket(value) if self.panel == Some(Panel::Video) => {
+                self.ticket = zeroize::Zeroizing::new(value)
             }
-            Action::Ticket(value) if self.panel => self.ticket = zeroize::Zeroizing::new(value),
             Action::StopVideo => self.stop_video(),
-            Action::Key(_) if self.panel || self.displays_open => {}
+            Action::Key(_) if self.panel.is_some() => {}
             Action::Move(x, y) => {
                 self.pointer = (x, y);
                 desktop.pointer(x, y, 0x0800);
@@ -306,7 +333,9 @@ impl Screen {
                 self.release_buttons();
             }
             Action::Disconnect => return Some(Ok(())),
-            Action::PasteText(Some(s)) if self.clipboard && s.len() <= 4 * 1024 * 1024 => {
+            Action::PasteText(Some(s))
+                if self.clipboard && self.panel.is_none() && s.len() <= 4 * 1024 * 1024 =>
+            {
                 desktop.offer_clipboard(&s);
                 self.last_clipboard = Some(s);
                 desktop.key(0x1d, false, true);
@@ -324,7 +353,7 @@ impl Screen {
         } else {
             (
                 "Video ticket",
-                (!self.media_pending).then_some(Action::VideoPanel),
+                (!self.media_pending).then_some(Action::Panel(Panel::Video)),
             )
         };
         let toolbar = container(
@@ -334,10 +363,19 @@ impl Screen {
                 ui::tool(
                     Icon::Clipboard,
                     "Paste text",
-                    self.clipboard.then_some(Action::Paste)
+                    (self.clipboard && self.panel.is_none()).then_some(Action::Paste)
                 ),
                 ui::tool(Icon::Video, video_hint, video_action),
-                ui::tool(Icon::Display, "Displays", Some(Action::DisplayPanel)),
+                ui::tool(
+                    Icon::Display,
+                    "Displays",
+                    Some(Action::Panel(Panel::Displays))
+                ),
+                ui::tool(
+                    Icon::Settings,
+                    "Startup units",
+                    Some(Action::Panel(Panel::Units))
+                ),
                 ui::tool(Icon::Disconnect, "Disconnect", Some(Action::Disconnect)),
             ]
             .spacing(8)
@@ -407,10 +445,13 @@ impl Screen {
             .into()
         };
         let mut contents = column![toolbar];
-        if self.displays_open {
+        if self.panel == Some(Panel::Displays) {
             contents = contents.push(self.displays.view().map(Action::Display));
         }
-        if self.panel {
+        if self.panel == Some(Panel::Units) {
+            contents = contents.push(self.units.view().map(Action::Units));
+        }
+        if self.panel == Some(Panel::Video) {
             contents = contents.push(
                 container(
                     column![
@@ -426,7 +467,7 @@ impl Screen {
                             ),
                             button("Cancel")
                                 .style(ui::secondary)
-                                .on_press(Action::VideoPanel)
+                                .on_press(Action::Panel(Panel::Video))
                         ]
                         .spacing(8)
                     ]

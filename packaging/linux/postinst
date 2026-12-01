@@ -1,15 +1,25 @@
 #!/bin/sh
 set -e
 [ "$1" = configure ] || exit 0
-# Preserve an administrator's enable/disable choice across upgrades.
-if deb-systemd-helper debian-installed simba-server.service; then
-    if deb-systemd-helper --quiet was-enabled simba-server.service; then
-        deb-systemd-helper enable simba-server.service >/dev/null
+unit=simba-server.service
+# A site can mask the unit before its first install, including in an offline image.
+for dir in etc run; do
+    override=${DPKG_ROOT:-}/$dir/systemd/system/$unit
+    if [ -e "$override" ] && [ ! -s "$override" ]; then
+        deb-systemd-helper update-state "$unit" >/dev/null
+        exit 0
     fi
+done
+if deb-systemd-helper --quiet was-enabled "$unit"; then
+    deb-systemd-helper enable "$unit" >/dev/null
 else
-    deb-systemd-helper enable simba-server.service >/dev/null
+    deb-systemd-helper update-state "$unit" >/dev/null
 fi
 if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload
-    deb-systemd-invoke restart simba-server.service >/dev/null
+    if [ -n "${2:-}" ]; then
+        deb-systemd-invoke try-restart "$unit" >/dev/null
+    else
+        deb-systemd-invoke start "$unit" >/dev/null
+    fi
 fi

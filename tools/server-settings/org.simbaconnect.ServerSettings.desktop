@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Simba Robot Settings
+Name[zh_CN]=Simba 机器人设置
+Comment=Manage startup services and unattended desktop login
+Comment[zh_CN]=管理开机服务和无人值守桌面登录
+Exec=simba-server-settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;

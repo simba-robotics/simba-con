@@ -8,6 +8,7 @@ StateDirectory=simba-connect
 StateDirectoryMode=0700
 UMask=0077
 Environment=SIMBA_STATE_DIR=/var/lib/simba-connect
+Environment=SIMBA_OPTIONS=
 EnvironmentFile=-/etc/default/simba-server
 ExecStart=/usr/bin/simba-server serve $SIMBA_OPTIONS
 Restart=on-failure

@@ -242,6 +242,7 @@ enum Message {
     Embedded(UiResult<Arc<Session>>),
     VideoStarted(Arc<Session>, UiResult<Arc<simba_media::Receiver>>),
     Desktop(desktop::Action),
+    UnitResult(Arc<Session>, u64, crate::units::Action),
     DisplayResult(Arc<Session>, crate::displays::Action),
     LocalClipboard(Arc<Session>, u64, Option<String>),
     SessionEnded(UiResult<()>),
@@ -600,6 +601,24 @@ impl App {
             Message::Desktop(desktop::Action::Paste) if self.clipboard => {
                 return iced::clipboard::read()
                     .map(|s| Message::Desktop(desktop::Action::PasteText(s)));
+            }
+            Message::Desktop(desktop::Action::Units(action)) => {
+                if let Some(screen) = self.desktop.as_mut() {
+                    let session = screen.session().clone();
+                    let generation = screen.unit_generation;
+                    return screen
+                        .units(action)
+                        .map(move |a| Message::UnitResult(session.clone(), generation, a));
+                }
+            }
+            Message::UnitResult(session, generation, action) => {
+                if let Some(screen) = self.desktop.as_mut().filter(|s| {
+                    Arc::ptr_eq(s.session(), &session) && s.unit_generation == generation
+                }) {
+                    return screen
+                        .units(action)
+                        .map(move |a| Message::UnitResult(session.clone(), generation, a));
+                }
             }
             Message::Desktop(desktop::Action::Display(action)) => {
                 if let Some(screen) = self.desktop.as_mut() {

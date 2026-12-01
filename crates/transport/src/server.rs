@@ -121,7 +121,7 @@ async fn serve_connection(
     loop {
         tokio::select! {
             Some(_) = streams.join_next(), if !streams.is_empty() => {}
-            stream = conn.accept_bi(), if streams.len() < 4 => {
+            stream = conn.accept_bi(), if streams.len() < 8 => {
                 let (mut send, mut recv) = match stream { Ok(s) => s, Err(_) => break };
                 let media_conn = conn.clone();
                 let gate=gate.clone();
@@ -137,7 +137,10 @@ async fn serve_connection(
                         send.finish()?; return Ok(());
                     }
                     if request[0] == super::DISPLAY {
-                        return super::display::forward(send,recv).await;
+                        return super::control::forward(send,recv,super::control::Scope::Display).await;
+                    }
+                    if request[0] == super::UNITS {
+                        return super::control::forward(send,recv,super::control::Scope::Units).await;
                     }
                     if request[0] == MEDIA {
                         if let Ok(_permit) = slot.try_acquire() {

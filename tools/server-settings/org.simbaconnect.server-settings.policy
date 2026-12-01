@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>Simba Connect</vendor>
+  <action id="org.simbaconnect.server-settings.configure">
+    <description>Configure robot startup</description>
+    <message>Administrator authentication is required to configure robot startup or grant control of selected services</message>
+    <message xml:lang="zh_CN">配置机器人启动项或授权管理所选服务需要管理员身份验证</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/simba-connect/server-settings/admin.py</annotate>
+  </action>
+</policyconfig>

@@ -240,7 +240,10 @@ impl Desktop {
         self.state.status.lock().ok()?.clone()
     }
     pub fn take_clipboard(&self) -> Option<String> {
-        self.state.remote_clip.lock().ok()?.take()
+        self.take_clipboard_if(|_| true)
+    }
+    pub fn take_clipboard_if(&self, accept: impl FnOnce(&str) -> bool) -> Option<String> {
+        self.state.remote_clip.lock().ok()?.take_if(|s| accept(s))
     }
     pub fn offer_clipboard(&self, text: &str) {
         if text.len() > 1_048_574 {

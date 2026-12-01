@@ -10,3 +10,6 @@ clap = { workspace = true, features = ["env"] }
 tokio.workspace = true
 simba-transport = { path = "../transport" }
 simba-link = { path = "../link" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

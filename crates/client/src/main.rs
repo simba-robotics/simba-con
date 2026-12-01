@@ -6,6 +6,7 @@ mod peers;
 mod pins;
 #[cfg(any(windows, target_os = "macos"))]
 mod startup;
+mod units;
 mod video;
 mod viewer;
 fn main() -> anyhow::Result<()> {

@@ -11,12 +11,14 @@ const SECRET: usize = 32;
 pub enum Kind {
     Video,
     Display,
+    Units,
 }
 impl Kind {
     fn label(self) -> &'static str {
         match self {
             Self::Video => "h264",
             Self::Display => "display",
+            Self::Units => "units",
         }
     }
 }

@@ -50,11 +50,13 @@ def package(role, arch, artifacts, out, version):
         deps = [f"libc6 (>= {'.'.join(map(str, glibc))})", "libgcc-s1"]
         extra = []
         if role == "server":
-            deps.extend(["init-system-helpers (>= 1.56)", "python3", "iproute2"])
-            extra.append("Suggests: xrdp, xorgxrdp, gnome-remote-desktop, nftables, ppp, python3-gi, gir1.2-gstreamer-1.0, xdg-desktop-portal, gstreamer1.0-pipewire, gstreamer1.0-tools, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav")
+            deps.extend(["init-system-helpers (>= 1.56)", "python3 (>= 3.9)", "iproute2"])
+            extra.append("Recommends: python3-tk, pkexec | policykit-1")
+            extra.append("Suggests: gnome-keyring, xrdp, xorgxrdp, gnome-remote-desktop, nftables, ppp, python3-gi, gir1.2-gstreamer-1.0, xdg-desktop-portal, gstreamer1.0-pipewire, gstreamer1.0-tools, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav")
             copy(stage, ROOT / "packaging/linux/simba-seat.desktop", "etc/xdg/autostart/simba-seat.desktop")
             copy(stage, ROOT / "scripts/setup-robot", "usr/sbin/simba-setup", 0o755)
-            copy(stage, ROOT / "packaging/systemd/simba-server.service", f"{UNIT}/simba-server.service")
+            subprocess.run([ROOT / "scripts/install-server-systemd.sh", "--destdir", stage,
+                            stage / "usr/bin/simba-server"], check=True)
             for script in ["postinst", "prerm", "postrm"]:
                 copy(stage, ROOT / "packaging/linux" / script, f"DEBIAN/{script}", 0o755)
             copy(stage, ROOT / "crates/session/setup/simba-rdp-loopback.nft", "usr/share/simba-connect/simba-rdp-loopback.nft")
@@ -92,7 +94,8 @@ def package(role, arch, artifacts, out, version):
         example.parent.mkdir(exist_ok=True, parents=True)
         example.write_text(rule.replace("simba-dbc@", dbc_name) + "\n")
         copy(stage, ROOT / "packaging/INSTALL.md", f"usr/share/doc/{name}/INSTALL.md")
-        copy(stage, ROOT / "LICENSE", f"usr/share/doc/{name}/copyright")
+        if role == "client":
+            copy(stage, ROOT / "LICENSE", f"usr/share/doc/{name}/copyright")
 
         (stage / "DEBIAN").mkdir(exist_ok=True)
         ctrl = [f"Package: {name}", f"Version: {version}", f"Architecture: {ARCHES[arch][0]}",
