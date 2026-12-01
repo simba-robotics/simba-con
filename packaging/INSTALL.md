@@ -1,19 +1,58 @@
 # 安装与发行
 
-Linux 客户端和服务端分别打包，可以仅安装一端。在对应硬件架构的 Ubuntu 24.04 上执行下面的一条命令，APT 会解析桌面运行库。客户端登录后由 XDG Autostart 启动原生设备浏览器。在桌面的“启动应用”设置里可以关闭它。服务端以 systemd 动态用户运行，设备身份和已授权电脑保存在 `/var/lib/simba-connect`。
+## 首次安装
+
+电脑装客户端，机器人装服务端。下面用 Ubuntu 24.04 的 AMD64 电脑和 ARM64 机器人举例。在两台机器上分别运行 `dpkg --print-architecture` 确认架构。打包命令都在项目根目录执行。[Debian 构建依赖](#构建-debian-包与-apt-仓库)
+
+### 电脑端
 
 ```sh
-sudo apt install ./simba-client_0.1.0_amd64.deb
+scripts/build-presenter.sh target/release
+scripts/package-deb.py --role client
+sudo apt install ./dist/deb/simba-client_0.1.0_amd64.deb
+```
+
+首次可运行 `simba-client gui` 打开设备窗口，之后登录图形桌面时会自动打开。可在系统的「启动应用」设置里关闭。其他 Linux 桌面可选 Flatpak，Windows 和 macOS 可使用各自的原生包。[Flatpak 客户端](#flatpak-客户端) · [macOS 与 Windows](#macos-与-windows)
+
+### 机器人端
+
+在和机器人架构相同的 Ubuntu 24.04 构建机上生成服务端包。将下例中的 `robot@robot.local` 换成机器人的 SSH 用户名和地址。如果直接在机器人上构建，可跳过复制，在 `dist/deb` 中安装。
+
+```sh
+scripts/package-deb.py --role server
+scp dist/deb/simba-server_0.1.0_arm64.deb robot@robot.local:
+```
+
+在机器人上进入安装包所在目录。用 `scp` 复制的包位于 SSH 用户的主目录。
+
+```sh
 sudo apt install ./simba-server_0.1.0_arm64.deb
 ```
 
-在初装的专用 Ubuntu SBC 上，运行 `sudo simba-setup --usb auto --apply` 可一次安装 Xfce、配置 PAM/Xorg 会话、开启开机服务与专用 NCM 网卡。`simba-setup` 默认仅预览；省略 `--usb auto` 可使用局域网、主动桥或 USB4。现有 RDP 部署使用单独后端配置命令。
+在全新的专用 Ubuntu 镜像上，按接线方式选一条命令。`simba-setup` 会安装 Xfce，配置 xrdp/PAM 登录，并启动桌面后端和网关。去掉 `--apply` 可先预览。
 
-在 SBC 选择系统远程桌面后端。例如，在专用机器人镜像中安装发行版的 `xrdp`、`xorgxrdp` 及桌面环境，运行 `sudo simba-session setup-xrdp --apply`，按提示重启后端。GNOME 登录、锁屏、显示模式和端口隔离见服务端包自带的 `/usr/share/doc/simba-server/SESSIONS.md`。运行 `simba-session doctor` 和 `systemctl status simba-server` 检查后端及网关。在需要开放系统防火墙的局域网接口上，允许入站 UDP 47918，以及使用 mDNS 时的 UDP 5353。仅发布预计覆盖的本地网络。
+| 接线方式 | 在机器人上运行 |
+| --- | --- |
+| 局域网、USB4 网络或主动桥线 | `sudo simba-setup --apply` |
+| USB 设备模式端口，系统只有一个 UDC 且空闲 | `sudo simba-setup --usb auto --apply` |
+
+已有桌面后端的机器人请沿用现有配置。使用 xrdp 时，装好 `xrdp`、`xorgxrdp` 和桌面环境后，运行 `sudo simba-session setup-xrdp --apply`，按提示重启后端。GNOME、KDE、锁屏和端口隔离的配置见服务端包自带的 `/usr/share/doc/simba-server/SESSIONS.md`。[会话后端配置](../crates/session/README.md)
+
+### 首次连接
+
+在机器人上运行 `systemctl is-active simba-server` 和 `simba-session doctor`，确认网关在运行、桌面后端可用。若局域网接口启用了防火墙，允许所用本地网络访问 UDP 47918；自动发现还需要 mDNS 的 UDP 5353。
+
+打开电脑上的 Simba Connect。接入唯一一台受支持的专用 USB 设备时，客户端会自动连接。在局域网中，选择机器人或手动输入它的 IP 地址。局域网首次连接要核对设备指纹。在机器人上运行下面的命令，确认输出与窗口显示的一致。打开登录画面后，用机器人的 Linux 账号和密码进入桌面。
+
+```sh
+sudo simba-server --state-dir /var/lib/simba-connect fingerprint
+```
+
+服务端由 systemd 以动态用户运行，设备身份和已授权的电脑记录保存在 `/var/lib/simba-connect`。
 
 ## Flatpak 客户端
 
-发行仓库先提供源码。电脑上可以从源码构建 `.flatpak` 并安装到当前账户。机器人仍按上文安装服务端。下面以 x86_64 为例，构建需要 Cargo、Python 3、Flatpak 和 `flatpak-builder`。首次构建会下载 SDK、Rust 工具链和锁定版本的依赖。
+电脑上可以从源码构建 `.flatpak` 并安装到当前账户，机器人仍按[机器人端](#机器人端)安装服务端。下面以 x86_64 为例，构建需要 Cargo、Python 3、Flatpak 和 `flatpak-builder`。首次构建会下载 SDK、Rust 工具链和锁定版本的依赖。
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -36,7 +75,7 @@ flatpak run org.simbaconnect.Client
 
 ## 构建 Debian 包与 APT 仓库
 
-在目标架构的 Ubuntu 24.04 构建机安装 Rust stable、Python 3.11+、`binutils`、`dpkg`，以及 `pkg-config freerdp3-dev libwayland-dev libxkbcommon-dev libudev-dev`。仓库自带的构建工作流覆盖 AMD64 和 ARM64 原生 runner。单独用 `--role server` 或 `--role client` 可减少构建量。
+在目标架构的 Ubuntu 24.04 构建机安装 Rust stable、Python 3.11+、`build-essential`、`binutils` 和 `dpkg`。构建客户端还需要 `pkg-config freerdp3-dev libwayland-dev libxkbcommon-dev libudev-dev`。仓库自带的构建工作流覆盖 AMD64 和 ARM64 原生 runner。单独用 `--role server` 或 `--role client` 可减少构建量。
 
 ```sh
 scripts/build-presenter.sh target/release
@@ -65,4 +104,4 @@ sudo /usr/lib/simba-server/link/dedicated-link register server usb0
 sudo systemctl enable --now simba-direct-server@usb0.service
 ```
 
-Linux 电脑使用同样的命令，把 `server` 换成 `client`。每次枚举会校验注册的 USB 设备路径、VID/PID 和可用序列号，或校验厂商 gadget 绑定的 UDC 及 Ethernet function，再为当前内核接口索引发放运行时标记。撤销时先 `systemctl disable simba-direct-server@usb0.service`，再运行 `dedicated-link forget server usb0`。在 SBC 上可用 `sudo simba-server --state-dir /var/lib/simba-connect fingerprint` 读取正在使用的设备指纹。
+Linux 电脑使用同样的命令，把 `server` 换成 `client`。每次枚举会校验注册的 USB 设备路径、VID/PID 和可用序列号，或校验厂商 gadget 绑定的 UDC 及 Ethernet function，再为当前内核接口索引发放运行时标记。撤销时先 `systemctl disable simba-direct-server@usb0.service`，再运行 `dedicated-link forget server usb0`。
